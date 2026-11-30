@@ -1737,6 +1737,40 @@ class TestLinkTitle(IntegrationTestCase):
 		prop_setter.delete()
 		custom_doctype.delete()
 
+	def test_get_link_to_form_shows_the_title(self):
+		from frappe.utils import get_link_to_form
+
+		user = frappe.get_doc(
+			{
+				"doctype": "User",
+				"user_type": "Website User",
+				"email": "test_link_to_form_title@example.com",
+				"first_name": "Link Title",
+				"send_welcome_email": 0,
+			}
+		).insert(ignore_permissions=True)
+		self.addCleanup(user.delete)
+		link = f'<a href="{frappe.utils.get_url_to_form("User", user.name)}">{{}}</a>'
+
+		# User shows its title in Link fields
+		self.assertEqual(get_link_to_form("User", user.name), link.format("Link Title"))
+		# an explicit label still wins
+		self.assertEqual(get_link_to_form("User", user.name, "Label"), link.format("Label"))
+		# the title is user data, so it is escaped
+		with patch("frappe.desk.link_title.get_link_titles", return_value={user.name: "<b>x</b>"}):
+			self.assertEqual(get_link_to_form("User", user.name), link.format("&lt;b&gt;x&lt;/b&gt;"))
+
+		# a user who may not read the title gets the name
+		frappe.set_user("Guest")
+		self.addCleanup(frappe.set_user, "Administrator")
+		self.assertEqual(get_link_to_form("User", user.name), link.format(user.name))
+
+	def test_get_link_to_form_shows_the_name_without_title_in_link(self):
+		from frappe.utils import get_link_to_form
+
+		self.assertFalse(frappe.get_meta("Module Def").show_title_field_in_link)
+		self.assertIn(">Core</a>", get_link_to_form("Module Def", "Core"))
+
 	def test_link_titles_on_getdoc(self):
 		"""
 		Test that link titles are added to the doctype on getdoc

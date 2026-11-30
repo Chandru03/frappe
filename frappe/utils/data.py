@@ -2088,11 +2088,15 @@ def get_link_to_form(doctype: str, name: str | None = None, label: str | None = 
 
 	e.g. get_link_to_form("Sales Invoice", "INV-0001", "Link Label") returns:
 	    '<a href="https://frappe.io/desk/sales-invoice/INV-0001">Link Label</a>'.
+
+	Without a `label`, the link shows the document's title where its DocType shows titles in Link
+	fields and the user may read it, as a Link field does, else its name.
 	"""
 	from frappe import _
+	from frappe.desk.link_title import get_link_title
 
 	if not label:
-		label = name or _(doctype)
+		label = (name and get_link_title(doctype, name)) or name or _(doctype)
 
 	return f"""<a href="{get_url_to_form(doctype, name)}">{label}</a>"""
 

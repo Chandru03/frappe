@@ -5,7 +5,7 @@
 
 import frappe
 from frappe.model import get_permitted_fields
-from frappe.utils import create_batch
+from frappe.utils import create_batch, cstr, escape_html
 
 TITLE_BATCH_SIZE = 500
 
@@ -23,6 +23,16 @@ def get_link_title_field(doctype: str) -> str | None:
 		return None
 
 	return title_field
+
+
+def get_link_title(doctype: str, name: str) -> str | None:
+	"""HTML-escaped title to show for a link to `name`, or None to show the name."""
+	title_field = get_link_title_field(doctype)
+	if not title_field or frappe.get_meta(doctype).is_virtual:
+		return None
+
+	title = get_link_titles(doctype, title_field, {name}).get(name)
+	return escape_html(cstr(title)) if title else None
 
 
 def get_link_titles(
