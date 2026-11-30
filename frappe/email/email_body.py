@@ -11,6 +11,7 @@ from email.charset import QP, Charset
 from email.mime.multipart import MIMEMultipart
 from email.utils import formataddr
 from typing import TYPE_CHECKING
+from urllib.parse import unquote
 
 import frappe
 from frappe import _
@@ -18,6 +19,7 @@ from frappe.email.doctype.email_account.email_account import EmailAccount
 from frappe.utils import (
 	EMAIL_STRING_PATTERN,
 	cint,
+	escape_html,
 	expand_relative_urls,
 	get_url,
 	markdown,
@@ -35,6 +37,9 @@ if TYPE_CHECKING:
 	from typing import Literal
 
 EMBED_PATTERN = re.compile("""embed=["'](.*?)["']""")
+PRIVATE_IMAGE_PATTERN = re.compile(
+	r"""(<img\b[^>]*?\s)src=(["'])([^"']*/private/files/[^"']*)\2""", re.IGNORECASE
+)
 
 
 def get_email(
@@ -203,6 +208,7 @@ class EMail:
 	def set_part_html(self, message, inline_images):
 		from email.mime.text import MIMEText
 
+		message = embed_private_images(message)
 		has_inline_images = EMBED_PATTERN.search(message)
 
 		if has_inline_images:
@@ -646,6 +652,30 @@ def replace_filename_with_cid(message, provided_images=None):
 		message = re.sub(f"""embed=['"]{re.escape(img_path)}['"]""", f'src="cid:{content_id}"', message)
 
 	return (message, inline_images)
+
+
+def embed_private_images(message: str) -> str:
+	"""Send images of this site's private files inline, as recipients can't open private file URLs.
+
+	Only files the current user may read are embedded. Other images keep their URL.
+	"""
+	site_url = get_url()
+
+	def embed(match: re.Match) -> str:
+		path = match.group(3)
+		if path.startswith(site_url):
+			path = path[len(site_url) :]
+		file_url = unquote(frappe.utils.html_utils.unescape_html(path))
+		if not file_url.startswith("/private/files/") or not can_read_private_file(file_url):
+			return match.group(0)
+		return f'{match.group(1)}embed="{escape_html(file_url)}"'
+
+	return PRIVATE_IMAGE_PATTERN.sub(embed, message)
+
+
+def can_read_private_file(file_url: str) -> bool:
+	files = frappe.get_all("File", filters={"file_url": file_url, "is_private": 1}, pluck="name")
+	return any(frappe.has_permission("File", "read", doc=name) for name in files)
 
 
 def get_filecontent_from_path(path):

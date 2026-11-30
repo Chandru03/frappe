@@ -119,6 +119,38 @@ Content-Disposition: inline; filename="{content_id}.svg"
 				self.assertEqual(part.get_filename(), f"{content_id}{extension}")
 				self.assertEqual(part.get_content_type(), content_type)
 
+	def test_private_image_is_sent_inline(self):
+		file = frappe.get_doc(
+			{
+				"doctype": "File",
+				"file_name": "private_inline.png",
+				"content": b"private-image",
+				"is_private": 1,
+			}
+		).insert()
+		self.addCleanup(file.delete)
+
+		html, images = self.get_html_and_inline_images(f'<img src="{file.file_url}" alt="x">')
+		self.assertEqual(len(images), 1)
+		self.assertIn(f'src="cid:{images[0]["Content-ID"].strip("<>")}"', html)
+		self.assertNotIn("/private/files/", html)
+		self.assertEqual(images[0].get_payload(decode=True), b"private-image")
+
+		# a sender who may not read the file can't send it inline: the image keeps its URL
+		frappe.set_user("Guest")
+		self.addCleanup(frappe.set_user, "Administrator")
+		html, images = self.get_html_and_inline_images(f'<img src="{file.file_url}" alt="x">')
+		self.assertEqual(images, [])
+		self.assertIn(f"/private/files/{file.file_name}", html)
+
+	def get_html_and_inline_images(self, content):
+		mail = get_email(
+			recipients=["test@example.com"], sender="me@example.com", subject="Private image", content=content
+		)
+		parts = list(mail.msg_root.walk())
+		html = next(part for part in parts if part.get_content_type() == "text/html")
+		return html.get_payload(decode=True).decode(), [part for part in parts if part.get("Content-ID")]
+
 	def test_text_content(self):
 		text_content = """
 Content-Type: text/plain; charset="utf-8"
