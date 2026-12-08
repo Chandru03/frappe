@@ -699,13 +699,18 @@ class SQLiteSearch(ABC):
 	# Status and Validation Methods
 
 	def _table_exists(self, table_name):
-		"""Check if a table exists in the database."""
+		"""Check if a table exists in the database.
+
+		A database that cannot be opened (corrupt, or a disk I/O error) has no tables: _get_connection
+		raises SQLiteSearchIndexMissingError for it, and letting that escape would make index_exists()
+		raise inside the on_update / on_trash hooks and fail the save of every indexed document.
+		"""
 		try:
 			result = self.sql(
 				f"SELECT name FROM sqlite_master WHERE type='table' AND name='{table_name}'", read_only=True
 			)
 			return bool(result)
-		except sqlite3.Error:
+		except (sqlite3.Error, SQLiteSearchIndexMissingError):
 			return False
 
 	def index_exists(self):

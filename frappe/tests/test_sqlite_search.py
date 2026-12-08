@@ -1186,3 +1186,42 @@ class TestStripSurrogates(IntegrationTestCase):
 			with self.assertRaises(UnicodeEncodeError):
 				value.encode("utf-8")
 			strip_surrogates(value).encode("utf-8")  # must not raise
+
+
+class DamagedIndexSearch(TestSQLiteSearch):
+	"""Its index file exists but cannot be opened as a database."""
+
+	INDEX_NAME = "test_damaged_search.db"
+	BUILD_VOCABULARY = False
+
+	INDEXABLE_DOCTYPES: ClassVar = {
+		"Note": {
+			"fields": ["name", "title", "content", "owner", {"modified": "creation"}],
+		},
+	}
+
+
+class TestDamagedIndex(IntegrationTestCase):
+	"""A damaged index file is a missing index: it must never stop a document from being saved."""
+
+	def setUp(self):
+		self.search = DamagedIndexSearch()
+		with open(self.search.db_path, "wb") as f:
+			f.write(b"not an sqlite database " * 64)
+		self.addCleanup(self.search.drop_index)
+
+	def test_a_damaged_index_counts_as_missing(self):
+		self.assertFalse(self.search.index_exists())
+
+	def test_a_damaged_index_does_not_block_saving_or_deleting(self):
+		with patch("frappe.search.sqlite_search.get_search_classes", return_value=[DamagedIndexSearch]):
+			note = frappe.get_doc({"doctype": "Note", "title": "Damaged index", "content": "saved"}).insert()
+			note.content = "edited"
+			note.save()
+			note.delete()
+
+	def test_the_scheduled_build_replaces_a_damaged_index(self):
+		with patch("frappe.search.sqlite_search.get_search_classes", return_value=[DamagedIndexSearch]):
+			build_index_if_not_exists()
+
+		self.assertTrue(self.search.index_exists())
